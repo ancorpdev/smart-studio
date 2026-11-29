@@ -1,5 +1,5 @@
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 const Color navy = Color(0xFF101B3D);
 const Color blue = Color(0xFF3156D9);
@@ -107,7 +107,7 @@ class _IntroScreenState extends State<IntroScreen>
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: blue.withOpacity(0.5),
+                        color: blue.withValues(alpha: 0.5),
                         blurRadius: 30,
                         spreadRadius: 5,
                       ),
@@ -573,7 +573,7 @@ class _MainScreenState extends State<MainScreen> {
         selectedIndex: selectedIndex,
         onDestinationSelected: changeTab,
         backgroundColor: Colors.white,
-        indicatorColor: blue.withOpacity(0.15),
+        indicatorColor: blue.withValues(alpha: 0.15),
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
@@ -759,7 +759,7 @@ class DashboardCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 12,
               offset: const Offset(0, 5),
             ),
