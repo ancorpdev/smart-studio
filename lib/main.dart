@@ -1,5 +1,5 @@
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 const Color navy = Color(0xFF101B3D);
 const Color blue = Color(0xFF3156D9);
@@ -16,7 +16,7 @@ class SmartStudioApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Smart Studio',
+      title: 'SmartStudio',
       theme: ThemeData(
         primaryColor: blue,
         scaffoldBackgroundColor: background,
@@ -101,10 +101,10 @@ class _IntroScreenState extends State<IntroScreen>
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
-                  padding: const EdgeInsets.all(22),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    shape: BoxShape.circle,
+                    borderRadius: BorderRadius.circular(28),
                     boxShadow: [
                       BoxShadow(
                         color: blue.withValues(alpha: 0.5),
@@ -113,10 +113,11 @@ class _IntroScreenState extends State<IntroScreen>
                       ),
                     ],
                   ),
-                  child: const Icon(
-                    Icons.menu_book_rounded,
-                    size: 65,
-                    color: blue,
+                  child: Image.asset(
+                    'assets/smartstudio_logo.png',
+                    width: 140,
+                    height: 140,
+                    fit: BoxFit.contain,
                   ),
                 ),
                 const SizedBox(height: 25),
@@ -218,10 +219,11 @@ class _LoginScreenState extends State<LoginScreen> {
             padding: const EdgeInsets.all(25),
             child: Column(
               children: [
-                const Icon(
-                  Icons.menu_book_rounded,
-                  size: 75,
-                  color: blue,
+                Image.asset(
+                  'assets/smartstudio_logo.png',
+                  width: 100,
+                  height: 100,
+                  fit: BoxFit.contain,
                 ),
                 const SizedBox(height: 12),
                 const Text(
@@ -537,7 +539,6 @@ class _RegistrationScreenState
     );
   }
 }
-
 // MAIN SCREEN AND BOTTOM NAVIGATION
 
 class MainScreen extends StatefulWidget {
@@ -616,22 +617,19 @@ class HomeScreen extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(9),
-                    decoration: BoxDecoration(
-                      color: blue,
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: const Icon(
-                      Icons.menu_book_rounded,
-                      color: Colors.white,
-                      size: 27,
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.asset(
+                      'assets/smartstudio_logo.png',
+                      width: 46,
+                      height: 46,
+                      fit: BoxFit.cover,
                     ),
                   ),
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
-                      'Smart Studio',
+                      'SmartStudio',
                       style: TextStyle(
                         fontSize: 23,
                         fontWeight: FontWeight.bold,
