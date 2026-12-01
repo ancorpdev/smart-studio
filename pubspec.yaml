@@ -1,6 +1,6 @@
 
 name: smart_studio
-description: "A new Flutter project."
+description: "SmartStudio Mini Version V0.1"
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -18,10 +18,17 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
 
   assets:
     - assets/smartstudio_logo.png
-    
+
+flutter_launcher_icons:
+  android: true
+  image_path: "assets/smartstudio_logo.png"
+  adaptive_icon_background: "#101B3D"
+  adaptive_icon_foreground: "assets/smartstudio_logo.png"
+  
