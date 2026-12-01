@@ -1,4 +1,3 @@
-
 name: Smart Studio Android Build
 
 on:
@@ -19,6 +18,9 @@ jobs:
 
       - name: Get Dependencies
         run: flutter pub get
+
+      - name: Generate SmartStudio App Icon
+        run: dart run flutter_launcher_icons
 
       - name: Build Android APK
         run: flutter build apk --release
