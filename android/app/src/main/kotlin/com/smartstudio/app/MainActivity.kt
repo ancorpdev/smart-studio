@@ -1,4 +1,4 @@
-package com.example.smart_studio
+package com.smartstudio.app
 
 import io.flutter.embedding.android.FlutterActivity
 
