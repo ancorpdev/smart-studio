@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1019540922594",
+    "project_id": "smartstudio-ancorp",
+    "storage_bucket": "smartstudio-ancorp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1019540922594:android:6be74e3ba9164b4dab7ebb",
+        "android_client_info": {
+          "package_name": "com.smartstudio.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyARCXlzmljBoJgP1d0Soo3gnQFVlovVI80"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
