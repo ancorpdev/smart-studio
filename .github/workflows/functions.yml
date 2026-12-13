@@ -1,0 +1,36 @@
+
+name: Smart Studio Backend Check
+
+on:
+  push:
+    branches:
+      - security-foundation
+    paths:
+      - 'functions/**'
+      - '.github/workflows/functions.yml'
+
+  workflow_dispatch:
+
+jobs:
+  backend-check:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: functions
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Build Backend
+        run: npm run build
+        
