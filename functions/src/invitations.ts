@@ -11,11 +11,18 @@ import {
 
 import { requireSA } from "./security.js";
 import { writeAuditLog } from "./audit.js";
+import { enforceRateLimit } from "./rate-limit.js";
 
 export const createInvitation = onCall(
   { enforceAppCheck: true },
   async (request) => {
     const actor = requireSA(request);
+
+    await enforceRateLimit({
+      key: `invite-create:${actor.uid}`,
+      maxAttempts: 5,
+      windowMs: 60 * 60 * 1000,
+    });
 
     const { role } = request.data ?? {};
 
@@ -27,6 +34,7 @@ export const createInvitation = onCall(
     }
 
     const token = randomBytes(32).toString("hex");
+
     const tokenHash = createHash("sha256")
       .update(token)
       .digest("hex");
