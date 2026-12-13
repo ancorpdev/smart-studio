@@ -23,3 +23,8 @@ export {
 export {
   updateUserRole,
 } from "./roles.js";
+
+// Account blocking and unblocking
+export {
+  setAccountBlocked,
+} from "./account-control.js";
