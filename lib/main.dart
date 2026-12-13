@@ -1,11 +1,16 @@
 
 import 'package:material_ui/material_ui.dart';
+import 'package:firebase_core/firebase_core.dart';
 
 const Color navy = Color(0xFF101B3D);
 const Color blue = Color(0xFF3156D9);
 const Color background = Color(0xFFF4F6FC);
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp();
+
   runApp(const SmartStudioApp());
 }
 
@@ -27,6 +32,7 @@ class SmartStudioApp extends StatelessWidget {
     );
   }
 }
+
 
 // INTRO ANIMATION
 
