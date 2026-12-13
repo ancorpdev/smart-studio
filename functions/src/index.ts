@@ -24,7 +24,17 @@ export {
   updateUserRole,
 } from "./roles.js";
 
-// Account blocking and unblocking
+// Account blocking
 export {
   setAccountBlocked,
 } from "./account-control.js";
+
+// Invitation creation
+export {
+  createInvitation,
+} from "./invitations.js";
+
+// Invitation redemption
+export {
+  redeemInvitation,
+} from "./invitation-redemption.js";
