@@ -9,12 +9,17 @@ setGlobalOptions({
   maxInstances: 10,
 });
 
-// Authentication trigger
+// Default Member role
 export {
   assignDefaultMemberRole,
 } from "./auth.js";
 
-// Admin permission management
+// Admin permissions
 export {
   updateAdminPermissions,
 } from "./permissions.js";
+
+// Secure role management
+export {
+  updateUserRole,
+} from "./roles.js";
