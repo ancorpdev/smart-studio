@@ -10,6 +10,8 @@ import {
   HttpsError,
 } from "firebase-functions/v2/https";
 
+import { enforceRateLimit } from "./rate-limit.js";
+
 export const redeemInvitation = onCall(
   { enforceAppCheck: true },
   async (request) => {
@@ -21,6 +23,13 @@ export const redeemInvitation = onCall(
     }
 
     const uid = request.auth.uid;
+
+    await enforceRateLimit({
+      key: `invite-redeem:${uid}`,
+      maxAttempts: 5,
+      windowMs: 60 * 60 * 1000,
+    });
+
     const { invitationCode } = request.data ?? {};
 
     if (
@@ -39,6 +48,7 @@ export const redeemInvitation = onCall(
 
     const db = getFirestore();
     const auth = getAuth();
+
     const invitationRef = db
       .collection("invitations")
       .doc(tokenHash);
