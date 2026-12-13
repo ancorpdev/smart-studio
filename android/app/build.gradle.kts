@@ -17,7 +17,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.smart_studio"
+        applicationId = "com.smartstudio.app"
 
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
