@@ -1,5 +1,9 @@
+
 import { getAuth } from "firebase-admin/auth";
-import { requireSA, AdminPermission } from "./security.js";
+import {
+  requireSA,
+  AdminPermission,
+} from "./security.js";
 import { writeAuditLog } from "./audit.js";
 import {
   onCall,
@@ -18,15 +22,19 @@ export const updateAdminPermissions = onCall(
   { enforceAppCheck: true },
   async (request) => {
     const actor = requireSA(request);
+
     const { targetUid, permissions } = request.data ?? {};
 
     if (
       typeof targetUid !== "string" ||
+      !targetUid.trim() ||
       !Array.isArray(permissions) ||
       !permissions.every(
         (p: unknown) =>
           typeof p === "string" &&
-          ALLOWED_PERMISSIONS.includes(p as AdminPermission),
+          ALLOWED_PERMISSIONS.includes(
+            p as AdminPermission,
+          ),
       )
     ) {
       throw new HttpsError(
@@ -38,11 +46,12 @@ export const updateAdminPermissions = onCall(
     if (targetUid === actor.uid) {
       throw new HttpsError(
         "failed-precondition",
-        "Use the dedicated SA account controls.",
+        "You cannot change your own permissions.",
       );
     }
 
-    const target = await getAuth().getUser(targetUid);
+    const auth = getAuth();
+    const target = await auth.getUser(targetUid);
 
     if (target.customClaims?.role !== "A") {
       throw new HttpsError(
@@ -51,18 +60,60 @@ export const updateAdminPermissions = onCall(
       );
     }
 
-    await getAuth().setCustomUserClaims(targetUid, {
+    const previous = Array.isArray(
+      target.customClaims?.permissions,
+    )
+      ? target.customClaims.permissions.filter(
+          (p): p is AdminPermission =>
+            typeof p === "string" &&
+            ALLOWED_PERMISSIONS.includes(
+              p as AdminPermission,
+            ),
+        )
+      : [];
+
+    const updated = [...new Set(permissions)] as AdminPermission[];
+
+    const granted = updated.filter(
+      (p) => !previous.includes(p),
+    );
+
+    const revoked = previous.filter(
+      (p) => !updated.includes(p),
+    );
+
+    await auth.setCustomUserClaims(targetUid, {
       ...target.customClaims,
       role: "A",
-      permissions: [...new Set(permissions)],
+      permissions: updated,
     });
 
-    await writeAuditLog({
-      actorUid: actor.uid,
-      targetUid,
-      action: "PERMISSION_GRANTED",
-    });
+    if (granted.length > 0) {
+      await writeAuditLog({
+        actorUid: actor.uid,
+        targetUid,
+        action: "PERMISSION_GRANTED",
+        details: {
+          permissions: granted.join(","),
+        },
+      });
+    }
 
-    return { success: true };
+    if (revoked.length > 0) {
+      await writeAuditLog({
+        actorUid: actor.uid,
+        targetUid,
+        action: "PERMISSION_REVOKED",
+        details: {
+          permissions: revoked.join(","),
+        },
+      });
+    }
+
+    return {
+      success: true,
+      granted,
+      revoked,
+    };
   },
 );
