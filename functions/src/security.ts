@@ -1,3 +1,4 @@
+import { getAuth } from "firebase-admin/auth";
 import {
   CallableRequest,
   HttpsError,
@@ -18,9 +19,17 @@ export interface VerifiedUser {
   permissions: AdminPermission[];
 }
 
-export function requireAuthenticated(
+const ALLOWED_PERMISSIONS: AdminPermission[] = [
+  "upload_materials",
+  "manage_quizzes",
+  "manage_announcements",
+  "manage_upcoming_cards",
+  "moderate_community",
+];
+
+export async function requireAuthenticated(
   request: CallableRequest<unknown>,
-): VerifiedUser {
+): Promise<VerifiedUser> {
   if (!request.auth) {
     throw new HttpsError(
       "unauthenticated",
@@ -28,8 +37,44 @@ export function requireAuthenticated(
     );
   }
 
-  const token = request.auth.token;
-  const role = token.role;
+  const uid = request.auth.uid;
+
+  let account;
+
+  try {
+    account = await getAuth().getUser(uid);
+  } catch {
+    throw new HttpsError(
+      "unauthenticated",
+      "Account verification failed.",
+    );
+  }
+
+  if (account.disabled) {
+    throw new HttpsError(
+      "permission-denied",
+      "This account is disabled.",
+    );
+  }
+
+  const authTime = request.auth.token.auth_time;
+  const validAfter = account.tokensValidAfterTime
+    ? Math.floor(
+        new Date(account.tokensValidAfterTime).getTime() / 1000,
+      )
+    : 0;
+
+  if (
+    typeof authTime !== "number" ||
+    authTime < validAfter
+  ) {
+    throw new HttpsError(
+      "unauthenticated",
+      "Session revoked. Please log in again.",
+    );
+  }
+
+  const role = account.customClaims?.role;
 
   if (
     role !== "SA" &&
@@ -42,32 +87,30 @@ export function requireAuthenticated(
     );
   }
 
+  const rawPermissions = account.customClaims?.permissions;
+
   const permissions =
-    role === "A" && Array.isArray(token.permissions)
-      ? token.permissions.filter(
+    role === "A" && Array.isArray(rawPermissions)
+      ? rawPermissions.filter(
           (item): item is AdminPermission =>
             typeof item === "string" &&
-            [
-              "upload_materials",
-              "manage_quizzes",
-              "manage_announcements",
-              "manage_upcoming_cards",
-              "moderate_community",
-            ].includes(item),
+            ALLOWED_PERMISSIONS.includes(
+              item as AdminPermission,
+            ),
         )
       : [];
 
   return {
-    uid: request.auth.uid,
+    uid,
     role,
     permissions,
   };
 }
 
-export function requireSA(
+export async function requireSA(
   request: CallableRequest<unknown>,
-): VerifiedUser {
-  const user = requireAuthenticated(request);
+): Promise<VerifiedUser> {
+  const user = await requireAuthenticated(request);
 
   if (user.role !== "SA") {
     throw new HttpsError(
@@ -79,11 +122,11 @@ export function requireSA(
   return user;
 }
 
-export function requirePermission(
+export async function requirePermission(
   request: CallableRequest<unknown>,
   permission: AdminPermission,
-): VerifiedUser {
-  const user = requireAuthenticated(request);
+): Promise<VerifiedUser> {
+  const user = await requireAuthenticated(request);
 
   if (
     user.role !== "SA" &&
