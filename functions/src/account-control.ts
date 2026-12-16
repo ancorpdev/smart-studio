@@ -1,3 +1,4 @@
+
 import { getAuth } from "firebase-admin/auth";
 import {
   onCall,
@@ -6,6 +7,12 @@ import {
 
 import { requireSA } from "./security.js";
 import { writeAuditLog } from "./audit.js";
+import {
+  createSecurityOperation,
+  updateSecurityOperation,
+  completeSecurityOperation,
+  markSecurityOperationForReview,
+} from "./security-operations.js";
 
 export const setAccountBlocked = onCall(
   { enforceAppCheck: true },
@@ -17,6 +24,7 @@ export const setAccountBlocked = onCall(
     if (
       typeof targetUid !== "string" ||
       !targetUid.trim() ||
+      targetUid.length > 128 ||
       typeof blocked !== "boolean"
     ) {
       throw new HttpsError(
@@ -49,23 +57,73 @@ export const setAccountBlocked = onCall(
       };
     }
 
-    await auth.updateUser(targetUid, {
-      disabled: blocked,
-    });
+    const action = blocked
+      ? "ACCOUNT_BLOCKED"
+      : "ACCOUNT_UNBLOCKED";
 
-    await auth.revokeRefreshTokens(targetUid);
-
-    await writeAuditLog({
+    const operationId = await createSecurityOperation({
       actorUid: actor.uid,
       targetUid,
-      action: blocked
-        ? "ACCOUNT_BLOCKED"
-        : "ACCOUNT_UNBLOCKED",
+      action,
+      details: { blocked },
     });
 
-    return {
-      success: true,
-      changed: true,
-    };
+    try {
+      await auth.updateUser(targetUid, {
+        disabled: blocked,
+      });
+
+      await updateSecurityOperation(
+        operationId,
+        "account_updated",
+      );
+
+      await auth.revokeRefreshTokens(targetUid);
+
+      await updateSecurityOperation(
+        operationId,
+        "tokens_revoked",
+      );
+
+      await writeAuditLog({
+        actorUid: actor.uid,
+        targetUid,
+        action,
+      });
+
+      await updateSecurityOperation(
+        operationId,
+        "audit_written",
+      );
+
+      await completeSecurityOperation(operationId);
+
+      return {
+        success: true,
+        changed: true,
+      };
+    } catch (error) {
+      try {
+        await markSecurityOperationForReview(
+          operationId,
+          "ACCOUNT_CONTROL_FAILED",
+        );
+      } catch (trackingError) {
+        console.error(
+          "Failed to mark account operation for review:",
+          trackingError,
+        );
+      }
+
+      console.error(
+        "Account control operation requires review:",
+        error,
+      );
+
+      throw new HttpsError(
+        "internal",
+        "Account update requires review. Please contact support.",
+      );
+    }
   },
 );
