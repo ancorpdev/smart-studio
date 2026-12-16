@@ -57,9 +57,12 @@ export const redeemInvitation = onCall(
     }
 
     const authTime = request.auth.token.auth_time;
-    const tokensValidAfterTime = Math.floor(
-      new Date(user.tokensValidAfterTime).getTime() / 1000,
-    );
+
+    const tokensValidAfterTime = user.tokensValidAfterTime
+      ? Math.floor(
+          new Date(user.tokensValidAfterTime).getTime() / 1000,
+        )
+      : 0;
 
     if (
       typeof authTime !== "number" ||
