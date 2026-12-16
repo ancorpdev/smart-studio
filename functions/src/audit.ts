@@ -1,3 +1,4 @@
+
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 
 export type AuditAction =
@@ -7,6 +8,7 @@ export type AuditAction =
   | "ACCOUNT_BLOCKED"
   | "ACCOUNT_UNBLOCKED"
   | "INVITATION_CREATED"
+  | "INVITATION_REDEEMED"
   | "SECURITY_ACCESS_DENIED";
 
 interface AuditEntry {
