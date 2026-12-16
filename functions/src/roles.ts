@@ -1,3 +1,4 @@
+
 import { getAuth } from "firebase-admin/auth";
 import {
   onCall,
@@ -6,6 +7,12 @@ import {
 
 import { requireSA } from "./security.js";
 import { writeAuditLog } from "./audit.js";
+import {
+  createSecurityOperation,
+  updateSecurityOperation,
+  completeSecurityOperation,
+  markSecurityOperationForReview,
+} from "./security-operations.js";
 
 const ALLOWED_PERMISSIONS = [
   "upload_materials",
@@ -25,6 +32,7 @@ export const updateUserRole = onCall(
     if (
       typeof targetUid !== "string" ||
       !targetUid.trim() ||
+      targetUid.length > 128 ||
       (role !== "A" && role !== "Member")
     ) {
       throw new HttpsError(
@@ -72,24 +80,72 @@ export const updateUserRole = onCall(
           )
         : [];
 
-    await auth.setCustomUserClaims(targetUid, {
-      ...target.customClaims,
-      role,
-      permissions,
-    });
-
-    await auth.revokeRefreshTokens(targetUid);
-
-    await writeAuditLog({
+    const operationId = await createSecurityOperation({
       actorUid: actor.uid,
       targetUid,
       action: "ROLE_CHANGED",
       details: { newRole: role },
     });
 
-    return {
-      success: true,
-      refreshTokenRequired: true,
-    };
+    try {
+      await auth.setCustomUserClaims(targetUid, {
+        ...target.customClaims,
+        role,
+        permissions,
+      });
+
+      await updateSecurityOperation(
+        operationId,
+        "claims_updated",
+      );
+
+      await auth.revokeRefreshTokens(targetUid);
+
+      await updateSecurityOperation(
+        operationId,
+        "tokens_revoked",
+      );
+
+      await writeAuditLog({
+        actorUid: actor.uid,
+        targetUid,
+        action: "ROLE_CHANGED",
+        details: { newRole: role },
+      });
+
+      await updateSecurityOperation(
+        operationId,
+        "audit_written",
+      );
+
+      await completeSecurityOperation(operationId);
+
+      return {
+        success: true,
+        refreshTokenRequired: true,
+      };
+    } catch (error) {
+      try {
+        await markSecurityOperationForReview(
+          operationId,
+          "ROLE_UPDATE_FAILED",
+        );
+      } catch (trackingError) {
+        console.error(
+          "Failed to mark role operation for review:",
+          trackingError,
+        );
+      }
+
+      console.error(
+        "Role update operation requires review:",
+        error,
+      );
+
+      throw new HttpsError(
+        "internal",
+        "Role update requires review. Please contact support.",
+      );
+    }
   },
 );
