@@ -6,6 +6,12 @@ import {
 } from "./security.js";
 import { writeAuditLog } from "./audit.js";
 import {
+  createSecurityOperation,
+  updateSecurityOperation,
+  completeSecurityOperation,
+  markSecurityOperationForReview,
+} from "./security-operations.js";
+import {
   onCall,
   HttpsError,
 } from "firebase-functions/v2/https";
@@ -28,6 +34,7 @@ export const updateAdminPermissions = onCall(
     if (
       typeof targetUid !== "string" ||
       !targetUid.trim() ||
+      targetUid.length > 128 ||
       !Array.isArray(permissions) ||
       !permissions.every(
         (p: unknown) =>
@@ -89,41 +96,101 @@ export const updateAdminPermissions = onCall(
       (p) => !updated.includes(p),
     );
 
-    await auth.setCustomUserClaims(targetUid, {
-      ...target.customClaims,
-      role: "A",
-      permissions: updated,
+    if (granted.length === 0 && revoked.length === 0) {
+      return {
+        success: true,
+        granted,
+        revoked,
+        refreshTokenRequired: false,
+      };
+    }
+
+    const operationId = await createSecurityOperation({
+      actorUid: actor.uid,
+      targetUid,
+      action: "PERMISSIONS_UPDATED",
+      details: {
+        granted: granted.join(","),
+        revoked: revoked.join(","),
+      },
     });
 
-    await auth.revokeRefreshTokens(targetUid);
-
-    if (granted.length > 0) {
-      await writeAuditLog({
-        actorUid: actor.uid,
-        targetUid,
-        action: "PERMISSION_GRANTED",
-        details: {
-          permissions: granted.join(","),
-        },
+    try {
+      await auth.setCustomUserClaims(targetUid, {
+        ...target.customClaims,
+        role: "A",
+        permissions: updated,
       });
-    }
 
-    if (revoked.length > 0) {
-      await writeAuditLog({
-        actorUid: actor.uid,
-        targetUid,
-        action: "PERMISSION_REVOKED",
-        details: {
-          permissions: revoked.join(","),
-        },
-      });
-    }
+      await updateSecurityOperation(
+        operationId,
+        "claims_updated",
+      );
 
-    return {
-      success: true,
-      granted,
-      revoked,
-      refreshTokenRequired: true,
-    };
+      await auth.revokeRefreshTokens(targetUid);
+
+      await updateSecurityOperation(
+        operationId,
+        "tokens_revoked",
+      );
+
+      if (granted.length > 0) {
+        await writeAuditLog({
+          actorUid: actor.uid,
+          targetUid,
+          action: "PERMISSION_GRANTED",
+          details: {
+            permissions: granted.join(","),
+          },
+        });
+      }
+
+      if (revoked.length > 0) {
+        await writeAuditLog({
+          actorUid: actor.uid,
+          targetUid,
+          action: "PERMISSION_REVOKED",
+          details: {
+            permissions: revoked.join(","),
+          },
+        });
+      }
+
+      await updateSecurityOperation(
+        operationId,
+        "audit_written",
+      );
+
+      await completeSecurityOperation(operationId);
+
+      return {
+        success: true,
+        granted,
+        revoked,
+        refreshTokenRequired: true,
+      };
+    } catch (error) {
+      try {
+        await markSecurityOperationForReview(
+          operationId,
+          "PERMISSION_UPDATE_FAILED",
+        );
+      } catch (trackingError) {
+        console.error(
+          "Failed to mark permission operation for review:",
+          trackingError,
+        );
+      }
+
+      console.error(
+        "Permission update requires review:",
+        error,
+      );
+
+      throw new HttpsError(
+        "internal",
+        "Permission update requires review. Please contact support.",
+      );
+    }
   },
 );
