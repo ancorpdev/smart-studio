@@ -1,3 +1,4 @@
+
 import { getAuth } from "firebase-admin/auth";
 import {
   onCall,
@@ -10,7 +11,7 @@ import { writeAuditLog } from "./audit.js";
 export const setAccountBlocked = onCall(
   { enforceAppCheck: true },
   async (request) => {
-    const actor = requireSA(request);
+    const actor = await requireSA(request);
 
     const { targetUid, blocked } = request.data ?? {};
 
@@ -42,6 +43,13 @@ export const setAccountBlocked = onCall(
       );
     }
 
+    if (target.disabled === blocked) {
+      return {
+        success: true,
+        changed: false,
+      };
+    }
+
     await auth.updateUser(targetUid, {
       disabled: blocked,
     });
@@ -56,6 +64,9 @@ export const setAccountBlocked = onCall(
         : "ACCOUNT_UNBLOCKED",
     });
 
-    return { success: true };
+    return {
+      success: true,
+      changed: true,
+    };
   },
 );
