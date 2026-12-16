@@ -1,4 +1,3 @@
-
 import { getAuth } from "firebase-admin/auth";
 import {
   onCall,
@@ -8,12 +7,10 @@ import {
 import { requireSA } from "./security.js";
 import { writeAuditLog } from "./audit.js";
 
-type AssignableRole = "A" | "Member";
-
 export const updateUserRole = onCall(
   { enforceAppCheck: true },
   async (request) => {
-    const actor = requireSA(request);
+    const actor = await requireSA(request);
 
     const { targetUid, role } = request.data ?? {};
 
@@ -38,6 +35,13 @@ export const updateUserRole = onCall(
     const auth = getAuth();
     const target = await auth.getUser(targetUid);
 
+    if (target.disabled) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Disabled accounts cannot be modified.",
+      );
+    }
+
     if (target.customClaims?.role === "SA") {
       throw new HttpsError(
         "permission-denied",
@@ -45,15 +49,24 @@ export const updateUserRole = onCall(
       );
     }
 
+    const existingPermissions =
+      target.customClaims?.permissions;
+
+    const permissions =
+      role === "A" && Array.isArray(existingPermissions)
+        ? existingPermissions.filter(
+            (permission): permission is string =>
+              typeof permission === "string",
+          )
+        : [];
+
     await auth.setCustomUserClaims(targetUid, {
       ...target.customClaims,
       role,
-      permissions: role === "A"
-        ? (Array.isArray(target.customClaims?.permissions)
-            ? target.customClaims.permissions
-            : [])
-        : [],
+      permissions,
     });
+
+    await auth.revokeRefreshTokens(targetUid);
 
     await writeAuditLog({
       actorUid: actor.uid,
@@ -62,6 +75,9 @@ export const updateUserRole = onCall(
       details: { newRole: role },
     });
 
-    return { success: true };
+    return {
+      success: true,
+      refreshTokenRequired: true,
+    };
   },
 );
