@@ -7,6 +7,14 @@ import {
 import { requireSA } from "./security.js";
 import { writeAuditLog } from "./audit.js";
 
+const ALLOWED_PERMISSIONS = [
+  "upload_materials",
+  "manage_quizzes",
+  "manage_announcements",
+  "manage_upcoming_cards",
+  "moderate_community",
+] as const;
+
 export const updateUserRole = onCall(
   { enforceAppCheck: true },
   async (request) => {
@@ -55,8 +63,12 @@ export const updateUserRole = onCall(
     const permissions =
       role === "A" && Array.isArray(existingPermissions)
         ? existingPermissions.filter(
-            (permission): permission is string =>
-              typeof permission === "string",
+            (permission): permission is
+              (typeof ALLOWED_PERMISSIONS)[number] =>
+              typeof permission === "string" &&
+              ALLOWED_PERMISSIONS.includes(
+                permission as (typeof ALLOWED_PERMISSIONS)[number],
+              ),
           )
         : [];
 
