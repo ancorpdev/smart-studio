@@ -46,13 +46,29 @@ export const redeemInvitation = onCall(
     const auth = getAuth();
     const db = getFirestore();
 
-    // Validate account BEFORE consuming invitation.
     const user = await auth.getUser(uid);
 
     if (user.disabled) {
       throw new HttpsError(
         "permission-denied",
         "Disabled accounts cannot redeem invitations.",
+      );
+    }
+
+    // Reject sessions created before token revocation.
+    const authTime = request.auth.token.auth_time;
+    const tokensValidAfterTime = Math.floor(
+      new Date(user.tokensValidAfterTime).getTime() / 1000,
+    );
+
+    if (
+      typeof authTime !== "number" ||
+      !Number.isFinite(tokensValidAfterTime) ||
+      authTime < tokensValidAfterTime
+    ) {
+      throw new HttpsError(
+        "unauthenticated",
+        "Your session has expired. Please log in again.",
       );
     }
 
@@ -96,8 +112,7 @@ export const redeemInvitation = onCall(
           data.used === true ||
           !(data.expiresAt instanceof Timestamp) ||
           data.expiresAt.toMillis() <= Date.now() ||
-          (data.role !== "A" &&
-            data.role !== "Member")
+          (data.role !== "A" && data.role !== "Member")
         ) {
           throw new HttpsError(
             "failed-precondition",
@@ -128,8 +143,7 @@ export const redeemInvitation = onCall(
         completedAt: FieldValue.serverTimestamp(),
       });
     } catch (error) {
-      // Keep the invitation consumed.
-      // Never allow a failed redemption to be reused.
+      // Keep the invitation consumed after a failed attempt.
       await invitationRef.update({
         redemptionState: "failed",
         failedAt: FieldValue.serverTimestamp(),
