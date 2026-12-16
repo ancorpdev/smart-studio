@@ -133,18 +133,42 @@ export const redeemInvitation = onCall(
       },
     );
 
+    // Step 1: Apply the invited role.
     try {
       await auth.setCustomUserClaims(uid, {
         ...user.customClaims,
         role: invitationRole,
         permissions: [],
       });
-
+    } catch {
       await invitationRef.update({
-        redemptionState: "completed",
-        completedAt: FieldValue.serverTimestamp(),
-      });
+        redemptionState: "failed",
+        failedAt: FieldValue.serverTimestamp(),
+      }).catch(() => undefined);
 
+      throw new HttpsError(
+        "internal",
+        "Unable to apply invitation role. Contact support.",
+      );
+    }
+
+    // Step 2: Mark claims as applied.
+    try {
+      await invitationRef.update({
+        redemptionState: "claims_applied",
+        claimsAppliedAt: FieldValue.serverTimestamp(),
+      });
+    } catch {
+      // Keep the existing pending state.
+      // Role claims may already have been applied.
+      throw new HttpsError(
+        "internal",
+        "Role was applied, but invitation status needs review.",
+      );
+    }
+
+    // Step 3: Write the audit record.
+    try {
       await writeAuditLog({
         actorUid: uid,
         targetUid: uid,
@@ -153,15 +177,26 @@ export const redeemInvitation = onCall(
           role: invitationRole,
         },
       });
-    } catch (error) {
-      await invitationRef.update({
-        redemptionState: "failed",
-        failedAt: FieldValue.serverTimestamp(),
-      }).catch(() => undefined);
-
+    } catch {
+      // Do not mark redemption as failed here.
+      // The role claims have already been applied.
       throw new HttpsError(
         "internal",
-        "Invitation processing failed. Contact support.",
+        "Role was applied, but audit logging needs review.",
+      );
+    }
+
+    // Step 4: Mark redemption completed.
+    try {
+      await invitationRef.update({
+        redemptionState: "completed",
+        completedAt: FieldValue.serverTimestamp(),
+      });
+    } catch {
+      // Keep claims_applied so the status is not misreported.
+      throw new HttpsError(
+        "internal",
+        "Role was applied, but completion status needs review.",
       );
     }
 
