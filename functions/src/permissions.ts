@@ -21,7 +21,7 @@ const ALLOWED_PERMISSIONS: AdminPermission[] = [
 export const updateAdminPermissions = onCall(
   { enforceAppCheck: true },
   async (request) => {
-    const actor = requireSA(request);
+    const actor = await requireSA(request);
 
     const { targetUid, permissions } = request.data ?? {};
 
@@ -52,6 +52,13 @@ export const updateAdminPermissions = onCall(
 
     const auth = getAuth();
     const target = await auth.getUser(targetUid);
+
+    if (target.disabled) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Disabled accounts cannot be modified.",
+      );
+    }
 
     if (target.customClaims?.role !== "A") {
       throw new HttpsError(
@@ -88,6 +95,8 @@ export const updateAdminPermissions = onCall(
       permissions: updated,
     });
 
+    await auth.revokeRefreshTokens(targetUid);
+
     if (granted.length > 0) {
       await writeAuditLog({
         actorUid: actor.uid,
@@ -114,6 +123,7 @@ export const updateAdminPermissions = onCall(
       success: true,
       granted,
       revoked,
+      refreshTokenRequired: true,
     };
   },
 );
