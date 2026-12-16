@@ -1,3 +1,4 @@
+
 import { createHash } from "node:crypto";
 import { getAuth } from "firebase-admin/auth";
 import {
@@ -34,7 +35,7 @@ export const redeemInvitation = onCall(
 
     if (
       typeof invitationCode !== "string" ||
-      !/^[a-f0-9]{64}$/i.test(invitationCode)
+      !/^[a-f0-9]{64}$/.test(invitationCode)
     ) {
       throw new HttpsError(
         "invalid-argument",
@@ -42,20 +43,45 @@ export const redeemInvitation = onCall(
       );
     }
 
+    const auth = getAuth();
+    const db = getFirestore();
+
+    // Validate account BEFORE consuming invitation.
+    const user = await auth.getUser(uid);
+
+    if (user.disabled) {
+      throw new HttpsError(
+        "permission-denied",
+        "Disabled accounts cannot redeem invitations.",
+      );
+    }
+
+    const currentRole = user.customClaims?.role;
+
+    if (
+      currentRole !== undefined &&
+      currentRole !== "Member"
+    ) {
+      throw new HttpsError(
+        "permission-denied",
+        "This account cannot redeem an invitation.",
+      );
+    }
+
     const tokenHash = createHash("sha256")
       .update(invitationCode)
       .digest("hex");
-
-    const db = getFirestore();
-    const auth = getAuth();
 
     const invitationRef = db
       .collection("invitations")
       .doc(tokenHash);
 
+    // Atomically consume the invitation.
     const invitationRole = await db.runTransaction(
       async (transaction) => {
-        const snapshot = await transaction.get(invitationRef);
+        const snapshot = await transaction.get(
+          invitationRef,
+        );
 
         if (!snapshot.exists) {
           throw new HttpsError(
@@ -70,7 +96,8 @@ export const redeemInvitation = onCall(
           data.used === true ||
           !(data.expiresAt instanceof Timestamp) ||
           data.expiresAt.toMillis() <= Date.now() ||
-          (data.role !== "A" && data.role !== "Member")
+          (data.role !== "A" &&
+            data.role !== "Member")
         ) {
           throw new HttpsError(
             "failed-precondition",
@@ -82,34 +109,42 @@ export const redeemInvitation = onCall(
           used: true,
           usedBy: uid,
           usedAt: FieldValue.serverTimestamp(),
+          redemptionState: "pending",
         });
 
         return data.role as "A" | "Member";
       },
     );
 
-    const user = await auth.getUser(uid);
+    try {
+      await auth.setCustomUserClaims(uid, {
+        ...user.customClaims,
+        role: invitationRole,
+        permissions: [],
+      });
 
-    if (
-      user.disabled ||
-      user.customClaims?.role === "SA" ||
-      user.customClaims?.role === "A"
-    ) {
+      await invitationRef.update({
+        redemptionState: "completed",
+        completedAt: FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      // Keep the invitation consumed.
+      // Never allow a failed redemption to be reused.
+      await invitationRef.update({
+        redemptionState: "failed",
+        failedAt: FieldValue.serverTimestamp(),
+      }).catch(() => undefined);
+
       throw new HttpsError(
-        "permission-denied",
-        "This account cannot redeem this invitation.",
+        "internal",
+        "Invitation processing failed. Contact support.",
       );
     }
-
-    await auth.setCustomUserClaims(uid, {
-      ...user.customClaims,
-      role: invitationRole,
-      permissions: [],
-    });
 
     return {
       success: true,
       role: invitationRole,
+      refreshTokenRequired: true,
     };
   },
 );
