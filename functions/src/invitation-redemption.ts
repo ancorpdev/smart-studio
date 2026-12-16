@@ -12,6 +12,7 @@ import {
 } from "firebase-functions/v2/https";
 
 import { enforceRateLimit } from "./rate-limit.js";
+import { writeAuditLog } from "./audit.js";
 
 export const redeemInvitation = onCall(
   { enforceAppCheck: true },
@@ -55,7 +56,6 @@ export const redeemInvitation = onCall(
       );
     }
 
-    // Reject sessions created before token revocation.
     const authTime = request.auth.token.auth_time;
     const tokensValidAfterTime = Math.floor(
       new Date(user.tokensValidAfterTime).getTime() / 1000,
@@ -92,7 +92,6 @@ export const redeemInvitation = onCall(
       .collection("invitations")
       .doc(tokenHash);
 
-    // Atomically consume the invitation.
     const invitationRole = await db.runTransaction(
       async (transaction) => {
         const snapshot = await transaction.get(
@@ -142,8 +141,16 @@ export const redeemInvitation = onCall(
         redemptionState: "completed",
         completedAt: FieldValue.serverTimestamp(),
       });
+
+      await writeAuditLog({
+        actorUid: uid,
+        targetUid: uid,
+        action: "INVITATION_REDEEMED",
+        details: {
+          role: invitationRole,
+        },
+      });
     } catch (error) {
-      // Keep the invitation consumed after a failed attempt.
       await invitationRef.update({
         redemptionState: "failed",
         failedAt: FieldValue.serverTimestamp(),
