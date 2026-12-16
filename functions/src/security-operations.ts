@@ -41,27 +41,45 @@ function validateUid(uid: string): void {
   }
 }
 
+function validateOperationId(operationId: string): void {
+  if (
+    typeof operationId !== "string" ||
+    !operationId.trim() ||
+    operationId.length > 128 ||
+    operationId.includes("/")
+  ) {
+    throw new Error("Invalid security operation ID.");
+  }
+}
+
 export async function createSecurityOperation(
   input: CreateSecurityOperationInput,
 ): Promise<string> {
   validateUid(input.actorUid);
   validateUid(input.targetUid);
 
-  if (!input.action) {
+  if (
+    ![
+      "ROLE_CHANGED",
+      "PERMISSIONS_UPDATED",
+      "ACCOUNT_BLOCKED",
+      "ACCOUNT_UNBLOCKED",
+    ].includes(input.action)
+  ) {
     throw new Error("Invalid security operation action.");
   }
 
-  const db = getFirestore();
-
-  const operationRef = db.collection(COLLECTION).doc();
+  const operationRef = getFirestore()
+    .collection(COLLECTION)
+    .doc();
 
   await operationRef.create({
     actorUid: input.actorUid,
     targetUid: input.targetUid,
     action: input.action,
     details: input.details ?? {},
-    status: "in_progress" as SecurityOperationStatus,
-    stage: "started" as SecurityOperationStage,
+    status: "in_progress",
+    stage: "started",
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   });
@@ -73,22 +91,53 @@ export async function updateSecurityOperation(
   operationId: string,
   stage: SecurityOperationStage,
 ): Promise<void> {
-  if (!operationId || !stage) {
-    throw new Error("Invalid security operation update.");
+  validateOperationId(operationId);
+
+  const validStages: SecurityOperationStage[] = [
+    "claims_updated",
+    "account_updated",
+    "tokens_revoked",
+    "audit_written",
+  ];
+
+  if (!validStages.includes(stage)) {
+    throw new Error("Invalid security operation stage.");
   }
 
-  const db = getFirestore();
-  const operationRef = db.collection(COLLECTION).doc(operationId);
+  const operationRef = getFirestore()
+    .collection(COLLECTION)
+    .doc(operationId);
 
-  await db.runTransaction(async (transaction) => {
+  await getFirestore().runTransaction(async (transaction) => {
     const snapshot = await transaction.get(operationRef);
 
     if (!snapshot.exists) {
       throw new Error("Security operation not found.");
     }
 
-    if (snapshot.data()?.status !== "in_progress") {
+    const data = snapshot.data();
+
+    if (data?.status !== "in_progress") {
       throw new Error("Security operation is not in progress.");
+    }
+
+    const currentStage = data?.stage;
+
+    const allowedTransitions: Record<
+      string,
+      SecurityOperationStage[]
+    > = {
+      started: ["claims_updated", "account_updated"],
+      claims_updated: ["tokens_revoked"],
+      account_updated: ["tokens_revoked"],
+      tokens_revoked: ["audit_written"],
+    };
+
+    if (
+      typeof currentStage !== "string" ||
+      !allowedTransitions[currentStage]?.includes(stage)
+    ) {
+      throw new Error("Invalid security operation stage transition.");
     }
 
     transaction.update(operationRef, {
@@ -101,27 +150,32 @@ export async function updateSecurityOperation(
 export async function completeSecurityOperation(
   operationId: string,
 ): Promise<void> {
-  if (!operationId) {
-    throw new Error("Invalid security operation ID.");
-  }
+  validateOperationId(operationId);
 
-  const db = getFirestore();
-  const operationRef = db.collection(COLLECTION).doc(operationId);
+  const operationRef = getFirestore()
+    .collection(COLLECTION)
+    .doc(operationId);
 
-  await db.runTransaction(async (transaction) => {
+  await getFirestore().runTransaction(async (transaction) => {
     const snapshot = await transaction.get(operationRef);
 
     if (!snapshot.exists) {
       throw new Error("Security operation not found.");
     }
 
-    if (snapshot.data()?.status !== "in_progress") {
-      throw new Error("Security operation is not in progress.");
+    const data = snapshot.data();
+
+    if (
+      data?.status !== "in_progress" ||
+      data?.stage !== "audit_written"
+    ) {
+      throw new Error(
+        "Operation cannot complete before audit is written.",
+      );
     }
 
     transaction.update(operationRef, {
-      status: "completed" as SecurityOperationStatus,
-      stage: "audit_written" as SecurityOperationStage,
+      status: "completed",
       completedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
@@ -132,18 +186,20 @@ export async function markSecurityOperationForReview(
   operationId: string,
   errorCode: string,
 ): Promise<void> {
+  validateOperationId(operationId);
+
   if (
-    !operationId ||
     typeof errorCode !== "string" ||
     !/^[A-Z0-9_]{1,64}$/.test(errorCode)
   ) {
-    throw new Error("Invalid security operation failure details.");
+    throw new Error("Invalid security operation error code.");
   }
 
-  const db = getFirestore();
-  const operationRef = db.collection(COLLECTION).doc(operationId);
+  const operationRef = getFirestore()
+    .collection(COLLECTION)
+    .doc(operationId);
 
-  await db.runTransaction(async (transaction) => {
+  await getFirestore().runTransaction(async (transaction) => {
     const snapshot = await transaction.get(operationRef);
 
     if (!snapshot.exists) {
@@ -155,10 +211,10 @@ export async function markSecurityOperationForReview(
     }
 
     transaction.update(operationRef, {
-      status: "needs_review" as SecurityOperationStatus,
+      status: "needs_review",
       errorCode,
       failedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
   });
-  }
+}
