@@ -38,3 +38,10 @@ export {
 export {
   redeemInvitation,
 } from "./invitation-redemption.js";
+
+// Username authentication
+export {
+  reserveUsername,
+  finalizeUsernameRegistration,
+  resolveUsernameForLogin,
+} from "./username-auth.js";
