@@ -1,4 +1,3 @@
-
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 
 export type AuditAction =
@@ -9,7 +8,14 @@ export type AuditAction =
   | "ACCOUNT_UNBLOCKED"
   | "INVITATION_CREATED"
   | "INVITATION_REDEEMED"
-  | "SECURITY_ACCESS_DENIED";
+  | "SECURITY_ACCESS_DENIED"
+  | "USERNAME_REGISTERED"
+  | "USERNAME_LOGIN_SUCCESS"
+  | "USERNAME_LOGIN_FAILED"
+  | "PASSWORD_CHANGED"
+  | "PASSWORD_RESET_REQUESTED"
+  | "PASSWORD_RESET_APPROVED"
+  | "PASSWORD_RESET_REJECTED";
 
 interface AuditEntry {
   actorUid: string;
