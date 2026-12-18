@@ -1,3 +1,4 @@
+
 import { initializeApp } from "firebase-admin/app";
 import { setGlobalOptions } from "firebase-functions/v2";
 
@@ -38,3 +39,20 @@ export {
   registerWithUsername,
   loginWithUsername,
 } from "./username-auth.js";
+
+// Password management
+export {
+  changeMyPassword,
+  requestPasswordReset,
+  listPasswordResetRequests,
+  approvePasswordReset,
+  rejectPasswordReset,
+} from "./password-management.js";
+// Password management
+export {
+  changeMyPassword,
+  requestPasswordReset,
+  listPasswordResetRequests,
+  approvePasswordReset,
+  rejectPasswordReset,
+} from "./password-management.js";
