@@ -219,6 +219,7 @@ export const registerWithUsername = onCall(
     });
 
     let uid: string | undefined;
+    let registrationCommitted = false;
 
     try {
       const user = await auth.createUser({
@@ -271,6 +272,9 @@ export const registerWithUsername = onCall(
         });
       });
 
+      // Registration is now permanently committed.
+      registrationCommitted = true;
+
       await writeAuditLog({
         actorUid: uid,
         targetUid: uid,
@@ -286,37 +290,44 @@ export const registerWithUsername = onCall(
         customToken,
         role: "Member",
       };
-    } catch {
-      if (uid) {
-        await auth.deleteUser(uid).catch(() => undefined);
+    } catch (error) {
+      // Never delete an account after registration is committed.
+      if (!registrationCommitted) {
+        if (uid) {
+          await auth.deleteUser(uid).catch(() => undefined);
+        }
+
+        await db.runTransaction(async (transaction) => {
+          const reservation = await transaction.get(usernameRef);
+          const invitation = await transaction.get(invitationRef);
+
+          if (
+            reservation.exists &&
+            reservation.data()?.registrationId === registrationId
+          ) {
+            transaction.delete(usernameRef);
+          }
+
+          if (
+            invitation.exists &&
+            invitation.data()?.registrationId === registrationId
+          ) {
+            transaction.update(invitationRef, {
+              used: false,
+              redemptionState: FieldValue.delete(),
+              registrationId: FieldValue.delete(),
+            });
+          }
+        }).catch(() => undefined);
       }
 
-      await db.runTransaction(async (transaction) => {
-        const reservation = await transaction.get(usernameRef);
-        const invitation = await transaction.get(invitationRef);
-
-        if (
-          reservation.exists &&
-          reservation.data()?.registrationId === registrationId
-        ) {
-          transaction.delete(usernameRef);
-        }
-
-        if (
-          invitation.exists &&
-          invitation.data()?.registrationId === registrationId
-        ) {
-          transaction.update(invitationRef, {
-            used: false,
-            redemptionState: FieldValue.delete(),
-            registrationId: FieldValue.delete(),
-          });
-        }
-      }).catch(() => undefined);
+      console.error("Username registration failed:", error);
 
       throw new HttpsError(
         "internal",
-        "Registration could not be completed. Please try again.",
+        registrationCommitted
+          ? "Account created. Please try logging in."
+          : "Registration could not be completed. Please try again.",
       );
     }
   },
@@ -410,11 +421,7 @@ export const loginWithUsername = onCall(
       );
     }
 
-    const calculatedHash = await derivePassword(
-      password,
-      salt,
-    );
-
+    const calculatedHash = await derivePassword(password, salt);
     const expectedHash = Buffer.from(storedHash, "hex");
 
     if (!timingSafeEqual(calculatedHash, expectedHash)) {
