@@ -41,7 +41,6 @@ export {
 
 // Username authentication
 export {
-  reserveUsername,
-  finalizeUsernameRegistration,
-  resolveUsernameForLogin,
+  registerWithUsername,
+  loginWithUsername,
 } from "./username-auth.js";
