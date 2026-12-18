@@ -1,4 +1,3 @@
-
 import { initializeApp } from "firebase-admin/app";
 import { setGlobalOptions } from "firebase-functions/v2";
 
@@ -8,11 +7,6 @@ setGlobalOptions({
   region: "asia-south1",
   maxInstances: 10,
 });
-
-// Default Member role
-export {
-  assignDefaultMemberRole,
-} from "./auth.js";
 
 // Admin permissions
 export {
