@@ -27,6 +27,8 @@ const PASSWORD_MIN = 10;
 const PASSWORD_MAX = 128;
 const KEY_LENGTH = 64;
 
+type InvitationRole = "Member" | "A";
+
 function getString(data: unknown, key: string): string {
   if (typeof data !== "object" || data === null) {
     return "";
@@ -105,7 +107,7 @@ function validHex(value: string, length: number): boolean {
   return new RegExp(`^[a-f0-9]{${length}}$`).test(value);
 }
 
-// Register new Member using an SA invitation.
+// Register a Member or Admin using an SA-issued invitation.
 export const registerWithUsername = onCall(
   { enforceAppCheck: true },
   async (request) => {
@@ -145,6 +147,7 @@ export const registerWithUsername = onCall(
     });
 
     const salt = randomBytes(16).toString("hex");
+
     const passwordHash = (
       await derivePassword(password, salt)
     ).toString("hex");
@@ -152,71 +155,82 @@ export const registerWithUsername = onCall(
     const db = getFirestore();
     const auth = getAuth();
 
-    const usernameRef = db.collection("usernames").doc(usernameId);
+    const usernameRef = db
+      .collection("usernames")
+      .doc(usernameId);
+
     const invitationRef = db
       .collection("invitations")
       .doc(sha256(invitationCode));
 
     // Reserve username and invitation atomically.
-    await db.runTransaction(async (transaction) => {
-      const usernameSnapshot = await transaction.get(usernameRef);
-      const invitationSnapshot = await transaction.get(invitationRef);
+    const invitationRole = await db.runTransaction(
+      async (transaction): Promise<InvitationRole> => {
+        const usernameSnapshot =
+          await transaction.get(usernameRef);
 
-      if (usernameSnapshot.exists) {
-        const existing = usernameSnapshot.data() ?? {};
-        const expiry = existing.expiresAt;
+        const invitationSnapshot =
+          await transaction.get(invitationRef);
 
-        const activeReservation =
-          expiry instanceof Timestamp &&
-          expiry.toMillis() > Date.now();
+        if (usernameSnapshot.exists) {
+          const existing = usernameSnapshot.data() ?? {};
+          const expiry = existing.expiresAt;
 
-        if (
-          typeof existing.uid === "string" ||
-          activeReservation
-        ) {
+          const activeReservation =
+            expiry instanceof Timestamp &&
+            expiry.toMillis() > Date.now();
+
+          if (
+            typeof existing.uid === "string" ||
+            activeReservation
+          ) {
+            throw new HttpsError(
+              "already-exists",
+              "This username is unavailable.",
+            );
+          }
+        }
+
+        if (!invitationSnapshot.exists) {
           throw new HttpsError(
-            "already-exists",
-            "This username is unavailable.",
+            "failed-precondition",
+            "Invitation is invalid or unavailable.",
           );
         }
-      }
 
-      if (!invitationSnapshot.exists) {
-        throw new HttpsError(
-          "failed-precondition",
-          "Invitation is invalid or unavailable.",
-        );
-      }
+        const invitation = invitationSnapshot.data()!;
 
-      const invitation = invitationSnapshot.data()!;
+        if (
+          invitation.used !== false ||
+          (invitation.role !== "Member" &&
+            invitation.role !== "A") ||
+          !(invitation.expiresAt instanceof Timestamp) ||
+          invitation.expiresAt.toMillis() <= Date.now()
+        ) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Invitation is expired or unavailable.",
+          );
+        }
 
-      if (
-        invitation.used !== false ||
-        invitation.role !== "Member" ||
-        !(invitation.expiresAt instanceof Timestamp) ||
-        invitation.expiresAt.toMillis() <= Date.now()
-      ) {
-        throw new HttpsError(
-          "failed-precondition",
-          "Invitation is expired or unavailable.",
-        );
-      }
+        transaction.set(usernameRef, {
+          username,
+          registrationId,
+          expiresAt: Timestamp.fromMillis(
+            Date.now() + 15 * 60 * 1000,
+          ),
+          reservedAt: FieldValue.serverTimestamp(),
+        });
 
-      transaction.set(usernameRef, {
-        username,
-        registrationId,
-        expiresAt: Timestamp.fromMillis(
-          Date.now() + 15 * 60 * 1000,
-        ),
-        reservedAt: FieldValue.serverTimestamp(),
-      });
+        transaction.update(invitationRef, {
+          used: true,
+          registrationId,
+          redemptionState: "pending",
+        });
 
-      transaction.update(invitationRef, {
-        used: true,
-        registrationId,
-        redemptionState: "pending",
-      });
-    });
+        return invitation.role as InvitationRole;
+      },
+    );
 
     let uid: string | undefined;
     let registrationCommitted = false;
@@ -229,21 +243,25 @@ export const registerWithUsername = onCall(
 
       uid = user.uid;
 
-      // Every new account starts as Member.
+      // Apply the role authorized by the SA invitation.
       await auth.setCustomUserClaims(uid, {
-        role: "Member",
+        role: invitationRole,
         permissions: [],
       });
 
       await db.runTransaction(async (transaction) => {
-        const reservation = await transaction.get(usernameRef);
-        const invitation = await transaction.get(invitationRef);
+        const reservation =
+          await transaction.get(usernameRef);
+
+        const invitation =
+          await transaction.get(invitationRef);
 
         if (
           !reservation.exists ||
           reservation.data()?.registrationId !== registrationId ||
           !invitation.exists ||
-          invitation.data()?.registrationId !== registrationId
+          invitation.data()?.registrationId !== registrationId ||
+          invitation.data()?.role !== invitationRole
         ) {
           throw new Error("Registration reservation lost.");
         }
@@ -279,7 +297,10 @@ export const registerWithUsername = onCall(
         actorUid: uid,
         targetUid: uid,
         action: "USERNAME_REGISTERED",
-        details: { username },
+        details: {
+          username,
+          role: invitationRole,
+        },
       }).catch(() => undefined);
 
       const customToken = await auth.createCustomToken(uid);
@@ -288,7 +309,7 @@ export const registerWithUsername = onCall(
         success: true,
         uid,
         customToken,
-        role: "Member",
+        role: invitationRole,
       };
     } catch (error) {
       // Never delete an account after registration is committed.
@@ -298,8 +319,11 @@ export const registerWithUsername = onCall(
         }
 
         await db.runTransaction(async (transaction) => {
-          const reservation = await transaction.get(usernameRef);
-          const invitation = await transaction.get(invitationRef);
+          const reservation =
+            await transaction.get(usernameRef);
+
+          const invitation =
+            await transaction.get(invitationRef);
 
           if (
             reservation.exists &&
