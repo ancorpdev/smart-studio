@@ -1,4 +1,3 @@
-
 name: smart_studio
 description: "SmartStudio Mini Version V0.1"
 publish_to: 'none'
@@ -11,6 +10,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+
   material_ui: ^1.1.0
   cupertino_icons: ^1.0.8
 
@@ -20,6 +20,10 @@ dependencies:
   cloud_firestore: ^7.2.0
   firebase_storage: ^14.1.0
   firebase_messaging: ^17.1.0
+
+  # Secure Authentication
+  cloud_functions: ^7.1.0
+  firebase_app_check: ^0.5.2
 
 dev_dependencies:
   flutter_test:
@@ -32,10 +36,3 @@ flutter:
 
   assets:
     - assets/smartstudio_logo.png
-
-flutter_launcher_icons:
-  android: true
-  image_path: "assets/smartstudio_logo.png"
-  adaptive_icon_background: "#101B3D"
-  adaptive_icon_foreground: "assets/smartstudio_logo.png"
-  
