@@ -48,11 +48,3 @@ export {
   approvePasswordReset,
   rejectPasswordReset,
 } from "./password-management.js";
-// Password management
-export {
-  changeMyPassword,
-  requestPasswordReset,
-  listPasswordResetRequests,
-  approvePasswordReset,
-  rejectPasswordReset,
-} from "./password-management.js";
