@@ -1,3 +1,4 @@
+
 name: smart_studio
 description: "SmartStudio Mini Version V0.1"
 publish_to: 'none'
@@ -36,3 +37,8 @@ flutter:
 
   assets:
     - assets/smartstudio_logo.png
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/smartstudio_logo.png"
