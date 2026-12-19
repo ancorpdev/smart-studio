@@ -1,4 +1,3 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -18,13 +17,14 @@ final FirebaseFunctions functions =
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-    await Firebase.initializeApp();
+  await Firebase.initializeApp();
 
   await FirebaseAppCheck.instance.activate(
     providerAndroid: kDebugMode
         ? const AndroidDebugProvider()
         : const AndroidPlayIntegrityProvider(),
   );
+
   runApp(const SmartStudioApp());
 }
 
@@ -411,73 +411,93 @@ class RegistrationScreen extends StatefulWidget {
   const RegistrationScreen({super.key});
 
   @override
-  State<RegistrationScreen> createState() =>
-      _RegistrationScreenState();
+  State<RegistrationScreen> createState() => _RegistrationScreenState();
 }
 
-class _RegistrationScreenState
-    extends State<RegistrationScreen> {
-  final nameController = TextEditingController();
-  final invitationController = TextEditingController();
-  final usernameController = TextEditingController();
-  final passwordController = TextEditingController();
-  final confirmPasswordController = TextEditingController();
+class _RegistrationScreenState extends State<RegistrationScreen> {
+  final _formKey = GlobalKey<FormState>();
 
-  bool hidePassword = true;
-  bool hideConfirmPassword = true;
+  final TextEditingController _usernameController =
+      TextEditingController();
+  final TextEditingController _passwordController =
+      TextEditingController();
+  final TextEditingController _invitationController =
+      TextEditingController();
+
+  bool _isLoading = false;
+  bool _obscurePassword = true;
 
   @override
   void dispose() {
-    nameController.dispose();
-    invitationController.dispose();
-    usernameController.dispose();
-    passwordController.dispose();
-    confirmPasswordController.dispose();
+    _usernameController.dispose();
+    _passwordController.dispose();
+    _invitationController.dispose();
     super.dispose();
   }
 
-  void register() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Registration backend abhi connect nahi hua hai.',
-        ),
-      ),
-    );
-  }
+  Future<void> _register() async {
+    if (!_formKey.currentState!.validate()) return;
 
-  Widget inputField({
-    required String hint,
-    required IconData icon,
-    required TextEditingController controller,
-    bool isPassword = false,
-    bool hide = false,
-    VoidCallback? onToggle,
-  }) {
-    return TextField(
-      controller: controller,
-      obscureText: isPassword && hide,
-      decoration: InputDecoration(
-        hintText: hint,
-        prefixIcon: Icon(icon),
-        suffixIcon: isPassword
-            ? IconButton(
-                icon: Icon(
-                  hide
-                      ? Icons.visibility_off
-                      : Icons.visibility,
-                ),
-                onPressed: onToggle,
-              )
-            : null,
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      final callable =
+          functions.httpsCallable('registerWithUsername');
+
+      final result = await callable.call({
+        'username': _usernameController.text.trim(),
+        'password': _passwordController.text,
+        'invitationCode': _invitationController.text.trim(),
+      });
+
+      final data = Map<String, dynamic>.from(result.data);
+
+      final customToken = data['customToken'];
+
+      if (customToken == null || customToken is! String) {
+        throw Exception('Registration response is invalid.');
+      }
+
+      await auth.signInWithCustomToken(customToken);
+
+      if (!mounted) return;
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const MainScreen(),
         ),
-      ),
-    );
+        (route) => false,
+      );
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.message ?? 'Registration failed. Please try again.',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Registration failed: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -485,86 +505,172 @@ class _RegistrationScreenState
     return Scaffold(
       backgroundColor: background,
       appBar: AppBar(
-        title: const Text('New Member Registration'),
-        backgroundColor: blue,
+        title: const Text('Create Account'),
+        backgroundColor: navy,
         foregroundColor: Colors.white,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            children: [
-              const Icon(
-                Icons.person_add_alt_1_rounded,
-                size: 65,
-                color: blue,
-              ),
-              const SizedBox(height: 25),
-              inputField(
-                hint: 'Full Name',
-                icon: Icons.person_outline,
-                controller: nameController,
-              ),
-              const SizedBox(height: 16),
-              inputField(
-                hint: 'Invitation Code',
-                icon: Icons.vpn_key_outlined,
-                controller: invitationController,
-              ),
-              const SizedBox(height: 16),
-              inputField(
-                hint: 'Username',
-                icon: Icons.badge_outlined,
-                controller: usernameController,
-              ),
-              const SizedBox(height: 16),
-              inputField(
-                hint: 'Password',
-                icon: Icons.lock_outline,
-                controller: passwordController,
-                isPassword: true,
-                hide: hidePassword,
-                onToggle: () {
-                  setState(() {
-                    hidePassword = !hidePassword;
-                  });
-                },
-              ),
-              const SizedBox(height: 16),
-              inputField(
-                hint: 'Confirm Password',
-                icon: Icons.lock_reset,
-                controller: confirmPasswordController,
-                isPassword: true,
-                hide: hideConfirmPassword,
-                onToggle: () {
-                  setState(() {
-                    hideConfirmPassword =
-                        !hideConfirmPassword;
-                  });
-                },
-              ),
-              const SizedBox(height: 28),
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: register,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: blue,
-                    foregroundColor: Colors.white,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Icon(
+                    Icons.person_add_alt_1,
+                    size: 65,
+                    color: blue,
                   ),
-                  child: const Text('REGISTER'),
-                ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Join Smart Studio',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 25,
+                      fontWeight: FontWeight.bold,
+                      color: navy,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Register using an invitation code issued by an SA.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.black54),
+                  ),
+                  const SizedBox(height: 30),
+
+                  TextFormField(
+                    controller: _usernameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Username',
+                      prefixIcon: Icon(Icons.person_outline),
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (value) {
+                      final username = value?.trim() ?? '';
+
+                      if (username.isEmpty) {
+                        return 'Enter a username';
+                      }
+
+                      if (username.length < 3 ||
+                          username.length > 24) {
+                        return 'Username must be 3–24 characters';
+                      }
+
+                      if (!RegExp(r'^[a-zA-Z0-9._-]+$')
+                          .hasMatch(username)) {
+                        return 'Use letters, numbers, dot, _ or -';
+                      }
+
+                      return null;
+                    },
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  TextFormField(
+                    controller: _passwordController,
+                    obscureText: _obscurePassword,
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _obscurePassword = !_obscurePassword;
+                          });
+                        },
+                      ),
+                    ),
+                    validator: (value) {
+                      if (value == null || value.length < 10) {
+                        return 'Password must be at least 10 characters';
+                      }
+
+                      if (value.length > 128) {
+                        return 'Password is too long';
+                      }
+
+                      return null;
+                    },
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  TextFormField(
+                    controller: _invitationController,
+                    decoration: const InputDecoration(
+                      labelText: 'Invitation Code',
+                      prefixIcon: Icon(Icons.vpn_key_outlined),
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (value) {
+                      final code = value?.trim() ?? '';
+
+                      if (code.isEmpty) {
+                        return 'Enter your invitation code';
+                      }
+
+                      if (!RegExp(r'^[a-fA-F0-9]{64}$')
+                          .hasMatch(code)) {
+                        return 'Invalid invitation code format';
+                      }
+
+                      return null;
+                    },
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  SizedBox(
+                    height: 52,
+                    child: ElevatedButton(
+                      onPressed: _isLoading ? null : _register,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: blue,
+                        foregroundColor: Colors.white,
+                      ),
+                      child: _isLoading
+                          ? const CircularProgressIndicator(
+                              color: Colors.white,
+                            )
+                          : const Text(
+                              'Create Account',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(context);
+                    },
+                    child: const Text('Already have an account? Login'),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 }
-// MAIN SCREEN AND BOTTOM NAVIGATION
+ // MAIN SCREEN
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -574,47 +680,55 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
-  int selectedIndex = 0;
+  int _selectedIndex = 0;
 
-  final List<Widget> screens = const [
+  final List<Widget> _screens = const [
     HomeScreen(),
+    StudyMaterialScreen(),
     CommunityScreen(),
     YourSpaceScreen(),
+    ProfileScreen(),
   ];
-
-  void changeTab(int index) {
-    setState(() {
-      selectedIndex = index;
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(
-        index: selectedIndex,
-        children: screens,
+        index: _selectedIndex,
+        children: _screens,
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: changeTab,
-        backgroundColor: Colors.white,
-        indicatorColor: blue.withValues(alpha: 0.15),
+        selectedIndex: _selectedIndex,
+        onDestinationSelected: (index) {
+          setState(() {
+            _selectedIndex = index;
+          });
+        },
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
+            selectedIcon: Icon(Icons.home),
             label: 'Home',
           ),
           NavigationDestination(
-            icon: Icon(Icons.people_outline),
-            selectedIcon: Icon(Icons.people_alt_rounded),
+            icon: Icon(Icons.menu_book_outlined),
+            selectedIcon: Icon(Icons.menu_book),
+            label: 'Study',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.groups_outlined),
+            selectedIcon: Icon(Icons.groups),
             label: 'Community',
           ),
           NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person_rounded),
+            icon: Icon(Icons.folder_open_outlined),
+            selectedIcon: Icon(Icons.folder_open),
             label: 'Your Space',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Profile',
           ),
         ],
       ),
@@ -629,108 +743,116 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mainState =
-        context.findAncestorStateOfType<_MainScreenState>();
+    final user = auth.currentUser;
 
     return Scaffold(
       backgroundColor: background,
+      appBar: AppBar(
+        backgroundColor: navy,
+        foregroundColor: Colors.white,
+        title: const Text('Smart Studio'),
+        actions: [
+          IconButton(
+            tooltip: 'Profile',
+            icon: const Icon(Icons.account_circle_outlined),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const ProfileScreen(),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.asset(
-                      'assets/smartstudio_logo.png',
-                      width: 46,
-                      height: 46,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'SmartStudio',
-                      style: TextStyle(
-                        fontSize: 23,
-                        fontWeight: FontWeight.bold,
-                        color: navy,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const ProfileScreen(),
-                        ),
-                      );
-                    },
-                    icon: const Icon(
-                      Icons.account_circle_rounded,
-                      size: 32,
-                      color: blue,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 30),
-              const Text(
-                'Welcome to Smart Studio!',
-                style: TextStyle(
+              Text(
+                'Welcome, ${user?.displayName ?? user?.uid ?? 'Member'}',
+                style: const TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
                   color: navy,
                 ),
               ),
-              const SizedBox(height: 7),
+              const SizedBox(height: 8),
               const Text(
-                'Learn, connect and grow together.',
+                'Learn, connect and grow with Smart Studio.',
                 style: TextStyle(
+                  fontSize: 14,
                   color: Colors.black54,
                 ),
               ),
-              const SizedBox(height: 28),
-              Row(
-                children: [
-                  Expanded(
-                    child: DashboardCard(
-                      title: 'Study Material',
-                      icon: Icons.menu_book_rounded,
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                const StudyMaterialScreen(),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: DashboardCard(
-                      title: 'Your Space',
-                      icon: Icons.person_rounded,
-                      onTap: () {
-                        mainState?.changeTab(2);
-                      },
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 24),
+
+              const Text(
+                'Explore Smart Studio',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: navy,
+                ),
               ),
               const SizedBox(height: 16),
+
+              DashboardCard(
+                title: 'Study Material',
+                subtitle: 'Explore learning resources',
+                icon: Icons.menu_book,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const StudyMaterialScreen(),
+                    ),
+                  );
+                },
+              ),
+
               DashboardCard(
                 title: 'Community',
-                icon: Icons.people_alt_rounded,
-                wide: true,
+                subtitle: 'Connect with other members',
+                icon: Icons.groups,
                 onTap: () {
-                  mainState?.changeTab(1);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const CommunityScreen(),
+                    ),
+                  );
+                },
+              ),
+
+              DashboardCard(
+                title: 'Your Space',
+                subtitle: 'Access your personal workspace',
+                icon: Icons.folder_open,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const YourSpaceScreen(),
+                    ),
+                  );
+                },
+              ),
+
+              DashboardCard(
+                title: 'Profile',
+                subtitle: 'View your account details',
+                icon: Icons.person,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ProfileScreen(),
+                    ),
+                  );
                 },
               ),
             ],
@@ -740,62 +862,235 @@ class HomeScreen extends StatelessWidget {
     );
   }
 }
-
-// DASHBOARD CARD
+ // DASHBOARD CARD
 
 class DashboardCard extends StatelessWidget {
   final String title;
+  final String subtitle;
   final IconData icon;
   final VoidCallback onTap;
-  final bool wide;
 
   const DashboardCard({
     super.key,
     required this.title,
+    required this.subtitle,
     required this.icon,
     required this.onTap,
-    this.wide = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        height: wide ? 125 : 165,
-        width: wide ? double.infinity : null,
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 12,
-              offset: const Offset(0, 5),
-            ),
-          ],
+    return Card(
+      color: Colors.white,
+      elevation: 2,
+      margin: const EdgeInsets.only(bottom: 14),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 18,
+          vertical: 10,
         ),
+        leading: CircleAvatar(
+          backgroundColor: blue.withValues(alpha: 0.12),
+          child: Icon(icon, color: blue),
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            color: navy,
+          ),
+        ),
+        subtitle: Text(subtitle),
+        trailing: const Icon(
+          Icons.arrow_forward_ios,
+          size: 16,
+          color: Colors.black45,
+        ),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+// STUDY MATERIAL SCREEN
+
+class StudyMaterialScreen extends StatelessWidget {
+  const StudyMaterialScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const SimplePage(
+      title: 'Study Material',
+      subtitle: 'Learning resources will appear here.',
+      icon: Icons.menu_book,
+    );
+  }
+}
+
+// COMMUNITY SCREEN
+
+class CommunityScreen extends StatelessWidget {
+  const CommunityScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const SimplePage(
+      title: 'Community',
+      subtitle: 'Connect and learn with the Smart Studio community.',
+      icon: Icons.groups,
+    );
+  }
+}
+
+// YOUR SPACE SCREEN
+
+class YourSpaceScreen extends StatelessWidget {
+  const YourSpaceScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const SimplePage(
+      title: 'Your Space',
+      subtitle: 'Your personal workspace will appear here.',
+      icon: Icons.folder_open,
+    );
+  }
+}
+
+// PROFILE SCREEN
+
+class ProfileScreen extends StatelessWidget {
+  const ProfileScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final user = auth.currentUser;
+
+    return Scaffold(
+      backgroundColor: background,
+      appBar: AppBar(
+        title: const Text('My Profile'),
+        backgroundColor: navy,
+        foregroundColor: Colors.white,
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(
-              icon,
-              color: blue,
-              size: wide ? 38 : 43,
+            const SizedBox(height: 20),
+            const CircleAvatar(
+              radius: 42,
+              backgroundColor: blue,
+              child: Icon(
+                Icons.person,
+                color: Colors.white,
+                size: 45,
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 20),
             Text(
-              title,
+              user?.displayName ?? 'Smart Studio Member',
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: 16,
+                fontSize: 21,
                 fontWeight: FontWeight.bold,
                 color: navy,
               ),
             ),
+            const SizedBox(height: 8),
+            Text(
+              'UID: ${user?.uid ?? 'Not available'}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.black54,
+                fontSize: 12,
+              ),
+            ),
+            const Spacer(),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.all(14),
+              ),
+              icon: const Icon(Icons.logout),
+              label: const Text('Logout'),
+              onPressed: () async {
+                await auth.signOut();
+
+                if (!context.mounted) return;
+
+                Navigator.pushNamedAndRemoveUntil(
+                  context,
+                  '/',
+                  (route) => false,
+                );
+              },
+            ),
+            const SizedBox(height: 20),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// SIMPLE PAGE
+
+class SimplePage extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+
+  const SimplePage({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: background,
+      appBar: AppBar(
+        title: Text(title),
+        backgroundColor: navy,
+        foregroundColor: Colors.white,
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 70,
+                color: blue,
+              ),
+              const SizedBox(height: 20),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  color: navy,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.black54,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
