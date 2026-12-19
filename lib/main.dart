@@ -1,15 +1,30 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:flutter/foundation.dart';
 
 const Color navy = Color(0xFF101B3D);
 const Color blue = Color(0xFF3156D9);
 const Color background = Color(0xFFF4F6FC);
 
+final FirebaseAuth auth = FirebaseAuth.instance;
+
+final FirebaseFunctions functions =
+    FirebaseFunctions.instanceFor(region: 'asia-south1');
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp();
+
+  await FirebaseAppCheck.instance.activate(
+    androidProvider: kDebugMode
+        ? AndroidProvider.debug
+        : AndroidProvider.playIntegrity,
+  );
 
   runApp(const SmartStudioApp());
 }
@@ -33,8 +48,7 @@ class SmartStudioApp extends StatelessWidget {
   }
 }
 
-
-// INTRO ANIMATION
+// INTRO SCREEN
 
 class IntroScreen extends StatefulWidget {
   const IntroScreen({super.key});
@@ -45,36 +59,40 @@ class IntroScreen extends StatefulWidget {
 
 class _IntroScreenState extends State<IntroScreen>
     with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _fadeAnimation;
-  late Animation<double> _scaleAnimation;
+  late AnimationController controller;
+  late Animation<double> fadeAnimation;
+  late Animation<double> scaleAnimation;
 
   @override
   void initState() {
     super.initState();
 
-    _controller = AnimationController(
+    controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
     );
 
-    _fadeAnimation = Tween<double>(
+    fadeAnimation = Tween<double>(
       begin: 0,
       end: 1,
-    ).animate(CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeIn,
-    ));
+    ).animate(
+      CurvedAnimation(
+        parent: controller,
+        curve: Curves.easeIn,
+      ),
+    );
 
-    _scaleAnimation = Tween<double>(
+    scaleAnimation = Tween<double>(
       begin: 0.7,
       end: 1,
-    ).animate(CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutBack,
-    ));
+    ).animate(
+      CurvedAnimation(
+        parent: controller,
+        curve: Curves.easeOutBack,
+      ),
+    );
 
-    _controller.forward();
+    controller.forward();
 
     Future.delayed(const Duration(seconds: 3), () {
       if (!mounted) return;
@@ -82,7 +100,9 @@ class _IntroScreenState extends State<IntroScreen>
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (context) => const LoginScreen(),
+          builder: (_) => auth.currentUser == null
+              ? const LoginScreen()
+              : const MainScreen(),
         ),
       );
     });
@@ -90,7 +110,7 @@ class _IntroScreenState extends State<IntroScreen>
 
   @override
   void dispose() {
-    _controller.dispose();
+    controller.dispose();
     super.dispose();
   }
 
@@ -100,9 +120,9 @@ class _IntroScreenState extends State<IntroScreen>
       backgroundColor: navy,
       body: Center(
         child: FadeTransition(
-          opacity: _fadeAnimation,
+          opacity: fadeAnimation,
           child: ScaleTransition(
-            scale: _scaleAnimation,
+            scale: scaleAnimation,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -142,7 +162,6 @@ class _IntroScreenState extends State<IntroScreen>
                   style: TextStyle(
                     color: Colors.white70,
                     fontSize: 15,
-                    letterSpacing: 1,
                   ),
                 ),
               ],
@@ -153,7 +172,6 @@ class _IntroScreenState extends State<IntroScreen>
     );
   }
 }
-
 // LOGIN SCREEN
 
 class LoginScreen extends StatefulWidget {
@@ -164,19 +182,86 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final TextEditingController memberController =
-      TextEditingController();
-
-  final TextEditingController passwordController =
-      TextEditingController();
+  final usernameController = TextEditingController();
+  final passwordController = TextEditingController();
 
   bool hidePassword = true;
+  bool isLoading = false;
 
   @override
   void dispose() {
-    memberController.dispose();
+    usernameController.dispose();
     passwordController.dispose();
     super.dispose();
+  }
+
+  void showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> login() async {
+    final username = usernameController.text.trim();
+    final password = passwordController.text;
+
+    if (username.isEmpty || password.isEmpty) {
+      showMessage('Username aur Password bharein.');
+      return;
+    }
+
+    setState(() => isLoading = true);
+
+    try {
+      final result = await functions
+          .httpsCallable('loginWithUsername')
+          .call({
+        'username': username,
+        'password': password,
+      });
+
+      final data = Map<String, dynamic>.from(
+        result.data as Map,
+      );
+
+      final customToken = data['customToken'];
+
+      if (customToken == null ||
+          customToken.toString().isEmpty) {
+        throw Exception('Authentication token nahi mila.');
+      }
+
+      await auth.signInWithCustomToken(
+        customToken.toString(),
+      );
+
+      if (!mounted) return;
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const MainScreen(),
+        ),
+      );
+    } on FirebaseFunctionsException catch (e) {
+      showMessage(
+        e.message ?? 'Login failed. Dobara try karein.',
+      );
+    } on FirebaseAuthException catch (e) {
+      showMessage(
+        e.message ?? 'Authentication failed.',
+      );
+    } catch (e) {
+      showMessage(
+        'Login nahi ho saka. Internet aur settings check karein.',
+      );
+    } finally {
+      if (mounted) {
+        setState(() => isLoading = false);
+      }
+    }
   }
 
   Widget inputField({
@@ -188,6 +273,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return TextField(
       controller: controller,
       obscureText: isPassword && hidePassword,
+      enabled: !isLoading,
       decoration: InputDecoration(
         hintText: hint,
         prefixIcon: Icon(icon),
@@ -229,7 +315,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   'assets/smartstudio_logo.png',
                   width: 100,
                   height: 100,
-                  fit: BoxFit.contain,
                 ),
                 const SizedBox(height: 12),
                 const Text(
@@ -241,40 +326,32 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 35),
-
                 inputField(
-                  hint: 'Member ID / Username',
+                  hint: 'Username',
                   icon: Icons.person_outline,
-                  controller: memberController,
+                  controller: usernameController,
                 ),
-
                 const SizedBox(height: 18),
-
                 inputField(
                   hint: 'Password',
                   icon: Icons.lock_outline,
                   controller: passwordController,
                   isPassword: true,
                 ),
-
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Password Recovery बाद में जोड़ा जाएगा।',
-                          ),
-                        ),
-                      );
-                    },
+                    onPressed: isLoading
+                        ? null
+                        : () {
+                            showMessage(
+                              'Password Recovery baad mein connect hoga.',
+                            );
+                          },
                     child: const Text('Forgot Password?'),
                   ),
                 ),
-
                 const SizedBox(height: 10),
-
                 SizedBox(
                   width: double.infinity,
                   height: 52,
@@ -286,50 +363,34 @@ class _LoginScreenState extends State<LoginScreen> {
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    onPressed: () {
-                      if (memberController.text.trim().isEmpty ||
-                          passwordController.text.isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Member ID और Password भरें।',
+                    onPressed: isLoading ? null : login,
+                    child: isLoading
+                        ? const CircularProgressIndicator(
+                            color: Colors.white,
+                          )
+                        : const Text(
+                            'LOGIN',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
-                        );
-                        return;
-                      }
-
-                      Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const MainScreen(),
-                        ),
-                      );
-                    },
-                    child: const Text(
-                      'LOGIN',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
                   ),
                 ),
-
                 const SizedBox(height: 20),
-
-                const Text('नए Member हैं?'),
-
+                const Text('Naye Member hain?'),
                 TextButton(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) =>
-                            const RegistrationScreen(),
-                      ),
-                    );
-                  },
+                  onPressed: isLoading
+                      ? null
+                      : () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const RegistrationScreen(),
+                            ),
+                          );
+                        },
                   child: const Text(
                     'Register Here',
                     style: TextStyle(
@@ -345,7 +406,6 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 }
-
 // REGISTRATION SCREEN
 
 class RegistrationScreen extends StatefulWidget {
@@ -377,6 +437,16 @@ class _RegistrationScreenState
     super.dispose();
   }
 
+  void register() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Registration backend abhi connect nahi hua hai.',
+        ),
+      ),
+    );
+  }
+
   Widget inputField({
     required String hint,
     required IconData icon,
@@ -394,7 +464,9 @@ class _RegistrationScreenState
         suffixIcon: isPassword
             ? IconButton(
                 icon: Icon(
-                  hide ? Icons.visibility_off : Icons.visibility,
+                  hide
+                      ? Icons.visibility_off
+                      : Icons.visibility,
                 ),
                 onPressed: onToggle,
               )
@@ -404,39 +476,6 @@ class _RegistrationScreenState
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,
-        ),
-      ),
-    );
-  }
-
-  void register() {
-    if (nameController.text.trim().isEmpty ||
-        invitationController.text.trim().isEmpty ||
-        usernameController.text.trim().isEmpty ||
-        passwordController.text.isEmpty ||
-        confirmPasswordController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('सभी जानकारी भरें।'),
-        ),
-      );
-      return;
-    }
-
-    if (passwordController.text !=
-        confirmPasswordController.text) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('दोनों Password एक जैसे नहीं हैं।'),
-        ),
-      );
-      return;
-    }
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Registration के लिए Invitation Code Verification जोड़ना बाकी है।',
         ),
       ),
     );
@@ -462,31 +501,24 @@ class _RegistrationScreenState
                 color: blue,
               ),
               const SizedBox(height: 25),
-
               inputField(
                 hint: 'Full Name',
                 icon: Icons.person_outline,
                 controller: nameController,
               ),
-
               const SizedBox(height: 16),
-
               inputField(
                 hint: 'Invitation Code',
                 icon: Icons.vpn_key_outlined,
                 controller: invitationController,
               ),
-
               const SizedBox(height: 16),
-
               inputField(
-                hint: 'Username / Member ID',
+                hint: 'Username',
                 icon: Icons.badge_outlined,
                 controller: usernameController,
               ),
-
               const SizedBox(height: 16),
-
               inputField(
                 hint: 'Password',
                 icon: Icons.lock_outline,
@@ -499,9 +531,7 @@ class _RegistrationScreenState
                   });
                 },
               ),
-
               const SizedBox(height: 16),
-
               inputField(
                 hint: 'Confirm Password',
                 icon: Icons.lock_reset,
@@ -510,13 +540,12 @@ class _RegistrationScreenState
                 hide: hideConfirmPassword,
                 onToggle: () {
                   setState(() {
-                    hideConfirmPassword = !hideConfirmPassword;
+                    hideConfirmPassword =
+                        !hideConfirmPassword;
                   });
                 },
               ),
-
               const SizedBox(height: 28),
-
               SizedBox(
                 width: double.infinity,
                 height: 52,
@@ -525,17 +554,8 @@ class _RegistrationScreenState
                   style: ElevatedButton.styleFrom(
                     backgroundColor: blue,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
                   ),
-                  child: const Text(
-                    'REGISTER',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                  child: const Text('REGISTER'),
                 ),
               ),
             ],
@@ -603,7 +623,7 @@ class _MainScreenState extends State<MainScreen> {
   }
 }
 
-// HOME DASHBOARD
+// HOME SCREEN
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -629,7 +649,6 @@ class HomeScreen extends StatelessWidget {
                       'assets/smartstudio_logo.png',
                       width: 46,
                       height: 46,
-                      fit: BoxFit.cover,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -648,8 +667,7 @@ class HomeScreen extends StatelessWidget {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (context) =>
-                              const ProfileScreen(),
+                          builder: (_) => const ProfileScreen(),
                         ),
                       );
                     },
@@ -661,9 +679,7 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ],
               ),
-
               const SizedBox(height: 30),
-
               const Text(
                 'Welcome to Smart Studio!',
                 style: TextStyle(
@@ -672,19 +688,14 @@ class HomeScreen extends StatelessWidget {
                   color: navy,
                 ),
               ),
-
               const SizedBox(height: 7),
-
               const Text(
                 'Learn, connect and grow together.',
                 style: TextStyle(
-                  fontSize: 14,
                   color: Colors.black54,
                 ),
               ),
-
               const SizedBox(height: 28),
-
               Row(
                 children: [
                   Expanded(
@@ -695,7 +706,7 @@ class HomeScreen extends StatelessWidget {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (context) =>
+                            builder: (_) =>
                                 const StudyMaterialScreen(),
                           ),
                         );
@@ -714,9 +725,7 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ],
               ),
-
               const SizedBox(height: 16),
-
               DashboardCard(
                 title: 'Community',
                 icon: Icons.people_alt_rounded,
@@ -788,94 +797,6 @@ class DashboardCard extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-// STUDY MATERIAL SCREEN
-
-class StudyMaterialScreen extends StatelessWidget {
-  const StudyMaterialScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const SimplePage(
-      title: 'Study Material',
-      icon: Icons.menu_book_rounded,
-    );
-  }
-}
-
-// COMMUNITY SCREEN
-
-class CommunityScreen extends StatelessWidget {
-  const CommunityScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const SimplePage(
-      title: 'Community',
-      icon: Icons.people_alt_rounded,
-    );
-  }
-}
-
-// YOUR SPACE SCREEN
-
-class YourSpaceScreen extends StatelessWidget {
-  const YourSpaceScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const SimplePage(
-      title: 'Your Space',
-      icon: Icons.person_rounded,
-    );
-  }
-}
-
-// PROFILE SCREEN
-
-class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const SimplePage(
-      title: 'Profile',
-      icon: Icons.account_circle,
-    );
-  }
-}
-
-// SIMPLE PLACEHOLDER PAGE
-
-class SimplePage extends StatelessWidget {
-  final String title;
-  final IconData icon;
-
-  const SimplePage({
-    super.key,
-    required this.title,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: background,
-      appBar: AppBar(
-        title: Text(title),
-        backgroundColor: blue,
-        foregroundColor: Colors.white,
-      ),
-      body: Center(
-        child: Icon(
-          icon,
-          color: blue,
-          size: 80,
         ),
       ),
     );
